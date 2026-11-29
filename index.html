@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="身形紀錄">
+<meta name="theme-color" content="#161616">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>身形紀錄</title>
+<style>
+/*
+VOICE   quiet, private, clinical; a personal logbook, not a social app
+IDEA    a contact sheet: photos as a dated sequence you flip through
+PICTURE the grid of your own photos is the page; empty state is a frame waiting
+COLOUR  graphite ground, warm paper ink, one vermilion accent for the shutter
+TYPE    system UI (SF on iPhone) for native feel; tabular numerals for dates
+LAYOUT  header, sequence grid, fixed bottom action bar inside safe areas
+*/
+:root{color-scheme:dark;--bg:#121212;--panel:#1c1c1c;--line:#2c2c2c;--ink:#f1eee9;--mute:#9a968f;--acc:#e0563b;--acc-ink:#fff;
+--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom);--sal:env(safe-area-inset-left);--sar:env(safe-area-inset-right)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",system-ui,sans-serif;overflow-x:clip;
+padding:calc(var(--sat) + 12px) calc(var(--sar) + 16px) calc(var(--sab) + 104px) calc(var(--sal) + 16px);min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:8px 0 18px}
+h1{font-size:32px;line-height:1.05;margin:0;letter-spacing:-.01em}
+.sub{color:var(--mute);font-size:14px;margin-top:6px}
+.icon-btn{width:44px;height:44px;border-radius:22px;display:grid;place-items:center;background:var(--panel)}
+.icon-btn svg{width:22px;height:22px}
+.banner{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px;font-size:14px;color:var(--ink)}
+.banner b{color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+@media(min-width:700px){.grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.cell{position:relative;aspect-ratio:3/4;background:var(--panel);border-radius:6px;overflow:hidden;padding:0}
+.cell img{width:100%;height:100%;object-fit:cover;display:block}
+.cell span{position:absolute;left:6px;bottom:6px;font-size:12px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff}
+.empty{border:1px dashed var(--line);border-radius:14px;aspect-ratio:3/4;max-height:60vh;margin:0 auto;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
+.empty strong{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:12px calc(var(--sar) + 16px) calc(var(--sab) + 12px) calc(var(--sal) + 16px);
+background:rgba(18,18,18,.92);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);
+display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.act{height:56px;border-radius:14px;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px}
+.act svg{width:22px;height:22px}
+.act.primary{background:var(--acc);color:var(--acc-ink)}
+.act:disabled{opacity:.4}
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}
+.sheet.open{display:flex}
+.panel{width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--panel);border-radius:20px 20px 0 0;
+padding:20px calc(var(--sar) + 20px) calc(var(--sab) + 20px) calc(var(--sal) + 20px)}
+.panel h2{font-size:22px;margin:0 0 14px;line-height:1.2}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row label{color:var(--ink);flex:none}
+input[type=date]{width:100%}
+.row small{color:var(--mute);display:block;font-size:13px}
+.seg{display:flex;background:var(--bg);border-radius:10px;padding:3px;gap:2px}
+.seg button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--mute);min-height:36px}
+.seg button[aria-pressed=true]{background:var(--line);color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+input[type=date],input[type=datetime-local]{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px;min-height:44px}
+.switch{width:51px;height:31px;border-radius:16px;background:var(--line);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch[aria-checked=true]{background:var(--acc)}.switch[aria-checked=true]::after{transform:translateX(20px)}
+.btn{width:100%;min-height:52px;border-radius:14px;background:var(--line);font-weight:600;margin-top:12px}
+.btn.primary{background:var(--acc);color:var(--acc-ink)}
+.btn.danger{color:#ff7a66}
+.btn:disabled{opacity:.4}
+.progress{height:6px;background:var(--bg);border-radius:3px;overflow:hidden;margin:14px 0 6px}
+.progress i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
+video{width:100%;max-height:56vh;border-radius:12px;background:#000;display:block;margin-top:12px}
+.viewer{position:fixed;inset:0;z-index:15;background:#000;display:none;flex-direction:column}
+.viewer.open{display:flex}
+.vtop,.vbot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(var(--sat) + 8px) calc(var(--sar) + 12px) 8px calc(var(--sal) + 12px)}
+.vbot{padding:8px calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px)}
+.vimg{flex:1;display:grid;place-items:center;overflow:hidden;touch-action:pan-y}
+.vimg img{max-width:100%;max-height:100%;object-fit:contain}
+.vbot button,.vtop button{min-height:44px;padding:0 14px;border-radius:12px;background:#1c1c1c;color:#fff}
+.toast{position:fixed;left:50%;top:calc(var(--sat) + 12px);transform:translateX(-50%);z-index:40;background:#2a2a2a;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;max-width:90vw}
+.toast.show{display:block}
+.modal{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:24px}
+.modal.open{display:flex}
+.modal .box{background:var(--panel);border-radius:16px;padding:20px;max-width:340px;width:100%}
+.modal p{margin:0 0 8px}
+.modal .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.veil{position:fixed;inset:0;z-index:100;background:var(--bg);display:none}
+.veiled .veil{display:block}
+.hidden{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>身形紀錄</h1>
+    <div class="sub num" id="summary">尚無照片</div>
+  </div>
+  <button class="icon-btn" id="openSettings" aria-label="設定與備份">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<div class="banner hidden" id="installHint">
+  請先在 Safari 點<b>分享</b> → <b>加入主畫面</b>，之後都從主畫面的「身形紀錄」開啟。主畫面 App 的資料和 Safari 分開保存，在這個 Safari 分頁裡拍的照片不會出現在主畫面 App 裡。
+</div>
+
+<main id="gallery"></main>
+
+<nav class="bar">
+  <button class="act primary" id="btnCamera">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>拍照
+  </button>
+  <button class="act" id="btnImport">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 16 5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>匯入
+  </button>
+  <button class="act" id="btnVideo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>做影片
+  </button>
+</nav>
+
+<input type="file" id="inCamera" accept="image/*" capture="environment" class="hidden">
+<input type="file" id="inImport" accept="image/*" multiple class="hidden">
+<input type="file" id="inRestore" accept=".zip,application/zip" class="hidden">
+
+<!-- photo viewer -->
+<section class="viewer" id="viewer" aria-modal="true" role="dialog">
+  <div class="vtop">
+    <button id="vClose">關閉</button>
+    <input type="datetime-local" id="vDate" aria-label="拍攝時間">
+    <button id="vDelete" style="color:#ff7a66">刪除</button>
+  </div>
+  <div class="vimg" id="vImgWrap"><img id="vImg" alt=""></div>
+  <div class="vbot">
+    <button id="vPrev">較新</button>
+    <span class="num" id="vPos" style="color:#aaa;font-size:14px"></span>
+    <button id="vNext">較舊</button>
+  </div>
+</section>
+
+<!-- video sheet -->
+<section class="sheet" id="videoSheet" role="dialog" aria-modal="true">
+  <div class="panel">
+    <h2>串成影片</h2>
+    <div id="videoForm">
+      <div class="row" style="display:block">
+        <div style="display:flex;justify-content:space-between"><label for="secs">每張停留</label><span class="num" id="secsOut">0.8 秒</span></div>
+        <input type="range" id="secs" min="0.1" max="3" step="0.1" value="0.8">
+      </div>
+      <div class="row">
+        <label>畫面比例</label>
+        <div class="seg" id="ratioSeg">
+          <button data-v="3:4" aria-pressed="true">3:4</button><button data-v="9:16" aria-pressed="false">9:16</button><button data-v="1:1" aria-pressed="false">1:1</button>
+        </div>
+      </div>
+      <div class="row">
+        <label>照片擺放<small>完整顯示會留黑邊</small></label>
+        <div class="seg" id="fitSeg">
+          <button data-v="contain" aria-pressed="true">完整顯示</button><button data-v="cover" aria-pressed="false">填滿裁切</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="stamp">在畫面上顯示日期</label>
+        <button class="switch" id="stamp" role="switch" aria-checked="true" aria-label="顯示日期"></button>
+      </div>
+      <div class="row" style="display:block">
+        <label>範圍</label>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:8px"><input type="date" id="from" aria-label="開始日期"><span>至</span><input type="date" id="to" aria-label="結束日期"></div>
+      </div>
+      <div class="sub num" id="videoInfo"></div>
+      <button class="btn primary" id="makeVideo">產生影片</button>
+    </div>
+    <div id="videoProgress" class="hidden">
+      <div class="progress"><i id="pbar"></i></div>
+      <div class="sub num" id="ptext">準備中…</div>
+    </div>
+    <div id="videoResult" class="hidden">
+      <video id="vOut" controls playsinline></video>
+      <button class="btn primary" id="saveVideo">儲存或分享影片</button>
+      <button class="btn" id="againVideo">調整後重新產生</button>
+    </div>
+    <button class="btn" id="closeVideo">關閉</button>
+  </div>
+</section>
+
+<!-- settings sheet -->
+<section class="sheet" id="settingsSheet" role="dialog" aria-modal="true">
+  <div class="panel">
+    <h2>設定與備份</h2>
+    <div class="row"><div>照片儲存空間<small class="num" id="storeInfo">計算中…</small></div></div>
+    <div class="row"><div>長期保存<small id="persistInfo">檢查中…</small></div></div>
+    <p class="sub">照片只存在這支手機的這個 App 裡，不會進入「照片」圖庫，也不會上傳。從主畫面移除這個 App 可能會連同照片一起刪除，請定期把備份存到「檔案」或 iCloud Drive。</p>
+    <button class="btn primary" id="backup">匯出備份（.zip）</button>
+    <button class="btn" id="restore">從備份還原</button>
+    <button class="btn" id="closeSettings">關閉</button>
+  </div>
+</section>
+
+<div class="modal" id="confirm"><div class="box"><p id="confirmText"></p><div class="two"><button class="btn" id="confirmNo">取消</button><button class="btn danger" id="confirmYes">確定</button></div></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="veil"></div>
+<canvas id="stage" class="hidden"></canvas>
+
+<script src="lib/mp4-muxer.js"></script>
+<script src="lib/fflate.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
