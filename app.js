@@ -33,9 +33,11 @@ async function loadAll() {
 }
 const sortPhotos = () => photos.sort((a, b) => a.takenAt - b.takenAt);
 
-async function savePhoto({ id = newId(), takenAt, w, h, thumb, full }) {
+// tilt = phone's forward tilt in degrees when shot with the in-app camera, so the next shot can match it
+const metaRow = p => { const m = { id: p.id, takenAt: p.takenAt, w: p.w, h: p.h, thumb: p.thumb }; if (Number.isFinite(p.tilt)) m.tilt = p.tilt; return m; };
+async function savePhoto({ id = newId(), takenAt, w, h, thumb, full, tilt }) {
   const t = db.transaction(['meta', 'full'], 'readwrite');
-  const meta = { id, takenAt, w, h, thumb };
+  const meta = metaRow({ id, takenAt, w, h, thumb, tilt });
   t.objectStore('meta').put(meta);
   t.objectStore('full').put({ id, data: full });
   await done(t);
@@ -58,7 +60,7 @@ async function updateDate(id, takenAt) {
   const p = photos.find(x => x.id === id); if (!p) return;
   p.takenAt = takenAt;
   const t = db.transaction('meta', 'readwrite');
-  t.objectStore('meta').put({ id: p.id, takenAt, w: p.w, h: p.h, thumb: p.thumb });
+  t.objectStore('meta').put(metaRow(p));
   await done(t);
   sortPhotos();
 }
@@ -156,7 +158,7 @@ function render() {
   $('#btnVideo').disabled = !photos.length;
   if (!photos.length) {
     g.className = '';
-    g.innerHTML = '<div class="empty"><div><strong>拍下第一張</strong>用同一個位置、光線和姿勢拍，之後串成影片會最清楚。照片只存在這個 App 裡，不會出現在「照片」圖庫。</div></div>';
+    g.innerHTML = '<div class="empty"><div><strong>拍下第一張</strong>按「拍照」會出現虛線人形框，每次照著框站好再拍，之後串成影片才會對齊。照片只存在這個 App 裡，不會出現在「照片」圖庫。</div></div>';
     return;
   }
   g.className = 'grid';
@@ -373,7 +375,7 @@ async function backup() {
     for (const p of photos) {
       const name = `photos/${isoDay(p.takenAt)}_${pad(new Date(p.takenAt).getHours())}${pad(new Date(p.takenAt).getMinutes())}_${p.id.slice(0, 8)}.jpg`;
       files[name] = [new Uint8Array(await (await getFull(p.id)).arrayBuffer()), { level: 0 }];
-      manifest.photos.push({ id: p.id, takenAt: p.takenAt, file: name });
+      manifest.photos.push({ id: p.id, takenAt: p.takenAt, file: name, ...(Number.isFinite(p.tilt) ? { tilt: p.tilt } : {}) });
     }
     files['manifest.json'] = fflate.strToU8(JSON.stringify(manifest, null, 1));
     const zip = fflate.zipSync(files);
@@ -396,7 +398,7 @@ async function restore(file) {
       if (have.has(m.id) || !entries[m.file]) continue;
       toast(`還原中 ${i + 1} / ${man.photos.length}`, 0);
       const p = await processImage(new Blob([entries[m.file]], { type: 'image/jpeg' }));
-      await savePhoto({ ...p, id: String(m.id), takenAt: Number(m.takenAt) || Date.now() });
+      await savePhoto({ ...p, id: String(m.id), takenAt: Number(m.takenAt) || Date.now(), tilt: Number(m.tilt) });
       added++;
     }
     render(); toast(`還原完成，新增 ${added} 張`);
@@ -413,10 +415,144 @@ async function storageStatus() {
   } catch (e) { $('#persistInfo').textContent = '無法確認，請定期備份'; }
 }
 
+/* ---------- live camera with pose guide ---------- */
+// The frame on screen is 3:4 and the saved photo is exactly what the frame shows,
+// so a body lined up with the dashed figure lands in the same place in every photo.
+let camStream = null, ghostUrl = null, motionAsked = false, busy = false;
+let tiltNow = null, rollNow = null; // smoothed degrees
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } };
+
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  // iOS reports gravity with the opposite sign to the spec; normalise on the sign of y (upright phone)
+  const s = a.y < 0 ? -1 : 1, z = a.z * s;
+  const tilt = Math.atan2(z, Math.hypot(a.x, a.y)) * 180 / Math.PI;   // + = lens pointing down
+  const roll = Math.abs(Math.atan2(a.x, Math.abs(a.y)) * 180 / Math.PI); // sideways lean, either way
+  tiltNow = tiltNow === null ? tilt : tiltNow * 0.8 + tilt * 0.2;
+  rollNow = rollNow === null ? roll : rollNow * 0.8 + roll * 0.2;
+}
+function refTilt() { for (let i = photos.length - 1; i >= 0; i--) if (Number.isFinite(photos[i].tilt)) return photos[i].tilt; return null; }
+let levelTimer = null;
+function showLevel() {
+  const el = $('#camLevel');
+  if (tiltNow === null) { el.textContent = ''; el.className = 'level num'; return; }
+  const ref = refTilt(), t = Math.round(tiltNow), r = Math.round(rollNow);
+  const okRoll = rollNow <= 2, okTilt = ref === null || Math.abs(tiltNow - ref) <= 2;
+  el.className = 'level num' + (okRoll && okTilt ? ' ok' : '');
+  el.textContent = `左右歪 ${r}°\n前後 ${t}°${ref === null ? '' : `（上次 ${Math.round(ref)}°）`}`;
+  el.style.whiteSpace = 'pre-line';
+}
+function askMotion() {
+  // must run inside the tap, before any await: iOS only shows the motion prompt from a user gesture
+  if (motionAsked) return; motionAsked = true;
+  const D = window.DeviceMotionEvent;
+  if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
+}
+
+function applyGuides() {
+  const fig = $('#tgFigure').getAttribute('aria-pressed') === 'true';
+  const ghost = $('#tgGhost').getAttribute('aria-pressed') === 'true' && !!ghostUrl;
+  $('#figLayer').style.display = fig ? '' : 'none';
+  $('#camGhost').classList.toggle('hidden', !ghost);
+}
+async function loadGhost() {
+  if (ghostUrl) { URL.revokeObjectURL(ghostUrl); ghostUrl = null; }
+  const last = photos[photos.length - 1];
+  $('#tgGhost').disabled = !last;
+  if (!last) return applyGuides();
+  try { ghostUrl = URL.createObjectURL(await getFull(last.id)); $('#camGhost').src = ghostUrl; } catch (e) { console.error(e); }
+  applyGuides();
+}
+function camMessage(text) {
+  $('#camMsgText').textContent = text;
+  $('#camMsg').classList.toggle('hidden', !text);
+}
+async function startStream() {
+  camMessage('');
+  $('#camShoot').disabled = true;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1440 }, height: { ideal: 1920 } } });
+    const v = $('#camVideo'); v.srcObject = camStream;
+    await v.play().catch(() => {});
+    $('#camShoot').disabled = false;
+  } catch (e) {
+    console.error(e);
+    camMessage(e && e.name === 'NotAllowedError'
+      ? '沒有相機權限。請到 iPhone「設定」允許相機，或改用系統相機（系統相機不會顯示人形框）。'
+      : '無法開啟相機。可以改用系統相機（不會顯示人形框）。');
+  }
+}
+function stopStream() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; $('#camVideo').srcObject = null;
+}
+function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#inCamera').click(); return; }
+  askMotion();
+  tiltNow = rollNow = null;
+  $('#tgFigure').setAttribute('aria-pressed', lsGet('bodylog.fig', '1') === '1');
+  $('#tgGhost').setAttribute('aria-pressed', lsGet('bodylog.ghost', '0') === '1');
+  $('#cam').classList.add('open');
+  window.addEventListener('devicemotion', onMotion);
+  levelTimer = setInterval(showLevel, 200);
+  loadGhost();
+  startStream();
+  if (lsGet('bodylog.tipsSeen', '0') !== '1') { $('#tips').classList.add('open'); lsSet('bodylog.tipsSeen', '1'); }
+}
+function closeCamera() {
+  stopStream();
+  window.removeEventListener('devicemotion', onMotion);
+  clearInterval(levelTimer); levelTimer = null;
+  $('#camLevel').textContent = '';
+  if (ghostUrl) { URL.revokeObjectURL(ghostUrl); ghostUrl = null; }
+  $('#camGhost').removeAttribute('src');
+  $('#cam').classList.remove('open');
+}
+async function shoot() {
+  const v = $('#camVideo'), vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh || busy) return;
+  busy = true; $('#camShoot').disabled = true;
+  const f = $('#camFlash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
+  try {
+    // same centre crop as object-fit: cover on the 3:4 frame
+    let sx = 0, sy = 0, sw = vw, sh = vh;
+    if (vw / vh > 3 / 4) { sw = Math.round(vh * 3 / 4); sx = Math.round((vw - sw) / 2); }
+    else { sh = Math.round(vw * 4 / 3); sy = Math.round((vh - sh) / 2); }
+    const s = Math.min(1, MAX_EDGE / Math.max(sw, sh));
+    const c = document.createElement('canvas'); c.width = Math.round(sw * s); c.height = Math.round(sh * s);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const tilt = tiltNow === null ? undefined : Math.round(tiltNow * 10) / 10;
+    const t = scaled(c, c.width, c.height, THUMB_EDGE);
+    const full = await (await toJpeg(c, 0.9)).arrayBuffer();
+    const thumb = await (await toJpeg(t, 0.8)).arrayBuffer();
+    await savePhoto({ full, thumb, w: c.width, h: c.height, takenAt: Date.now(), tilt });
+    c.width = c.height = t.width = t.height = 0;
+    closeCamera(); render(); toast('已存進 App');
+  } catch (e) {
+    console.error(e); toast(`儲存失敗：${e.message || e}`, 5000);
+    $('#camShoot').disabled = false;
+  } finally { busy = false; }
+}
+
 /* ---------- wiring ---------- */
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
-$('#btnCamera').addEventListener('click', () => $('#inCamera').click());
+$('#btnCamera').addEventListener('click', openCamera);
+$('#camClose').addEventListener('click', closeCamera);
+$('#camShoot').addEventListener('click', shoot);
+$('#camFallback').addEventListener('click', () => { closeCamera(); $('#inCamera').click(); });
+$('#camTips').addEventListener('click', () => $('#tips').classList.add('open'));
+$('#tipsOk').addEventListener('click', () => $('#tips').classList.remove('open'));
+[['#tgFigure', 'bodylog.fig'], ['#tgGhost', 'bodylog.ghost']].forEach(([id, key]) => $(id).addEventListener('click', e => {
+  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', on); lsSet(key, on ? '1' : '0'); applyGuides();
+}));
+// iOS stops the camera when the app goes to the background; restart it on return
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && $('#cam').classList.contains('open') &&
+      (!camStream || camStream.getVideoTracks().every(t => t.readyState === 'ended'))) { stopStream(); startStream(); }
+});
 $('#btnImport').addEventListener('click', () => $('#inImport').click());
 $('#btnVideo').addEventListener('click', openVideo);
 $('#inCamera').addEventListener('change', e => { addFiles(e.target.files, true).finally(() => { e.target.value = ''; }); });

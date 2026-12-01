@@ -89,6 +89,32 @@ video{width:100%;max-height:56vh;border-radius:12px;background:#000;display:bloc
 .modal .box{background:var(--panel);border-radius:16px;padding:20px;max-width:340px;width:100%}
 .modal p{margin:0 0 8px}
 .modal .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* live camera with pose guide */
+.cam{position:fixed;inset:0;z-index:16;background:#000;color:#fff;display:none;flex-direction:column}
+.cam.open{display:flex}
+.ctop{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(var(--sat) + 8px) calc(var(--sar) + 12px) 8px calc(var(--sal) + 12px)}
+.ctop .two{display:flex;gap:6px}
+.cbtn{min-height:40px;padding:0 12px;border-radius:12px;background:#1c1c1c;color:#fff;font-size:14px}
+.cbtn[aria-pressed=true]{background:var(--ink);color:#121212}
+.cbtn:disabled{opacity:.35}
+.cbox{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;container-type:size}
+.cframe{position:relative;width:min(100vw,calc((100vh - 220px) * .75));width:min(100cqw,75cqh);aspect-ratio:3/4;overflow:hidden;background:#111}
+.cframe video,.cframe img,.cframe svg,.cframe .cflash{position:absolute;inset:0;width:100%;height:100%}
+.cframe video,.cframe img{object-fit:cover}
+.cframe img{opacity:.4}
+.cflash{background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+.cflash.on{opacity:.8;transition:none}
+.cmsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#ddd;font-size:15px;background:rgba(0,0,0,.6)}
+.cbot{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:14px calc(var(--sar) + 16px) calc(var(--sab) + 16px) calc(var(--sal) + 16px)}
+.cbot .cbtn{justify-self:end}
+.shutter{width:72px;height:72px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px #000,0 0 0 7px #fff}
+.shutter:disabled{opacity:.35}
+.level{font-size:13px;line-height:1.4;color:#bbb}
+.level.ok{color:#7ad38a}
+.tips ol{margin:0 0 4px;padding-left:20px;font-size:15px}
+.tips li{margin:0 0 8px}
+.tips h3{margin:0 0 10px;font-size:18px}
+.modal .box.tips{max-width:400px;max-height:86vh;overflow:auto}
 .veil{position:fixed;inset:0;z-index:100;background:var(--bg);display:none}
 .veiled .veil{display:block}
 .hidden{display:none!important}
@@ -130,6 +156,63 @@ video{width:100%;max-height:56vh;border-radius:12px;background:#000;display:bloc
 <input type="file" id="inCamera" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="inImport" accept="image/*" multiple class="hidden">
 <input type="file" id="inRestore" accept=".zip,application/zip" class="hidden">
+
+<!-- live camera with pose guide -->
+<section class="cam" id="cam" role="dialog" aria-modal="true" aria-label="拍照">
+  <div class="ctop">
+    <button class="cbtn" id="camClose">關閉</button>
+    <div class="two">
+      <button class="cbtn" id="tgFigure" aria-pressed="true">人形框</button>
+      <button class="cbtn" id="tgGhost" aria-pressed="false">疊上一張</button>
+    </div>
+  </div>
+  <div class="cbox">
+    <div class="cframe">
+      <video id="camVideo" playsinline muted autoplay></video>
+      <img id="camGhost" alt="" class="hidden">
+      <svg id="camGuide" viewBox="0 0 300 400" aria-hidden="true">
+        <defs>
+          <g id="fig">
+            <path d="M140,80 L140,92 Q122,94 108,104 Q98,110 97,124 L91,170 L85,220 Q82,236 87,246 Q93,250 97,243 L99,222 L105,172 L114,128 Q113,152 123,172 Q119,190 116,206 Q115,240 123,282 Q120,318 128,360 L120,374 Q121,378 128,378 L146,378 Q148,374 145,366 L141,322 Q139,300 141,284 Q144,252 150,224 Q156,252 159,284 Q161,300 159,322 L155,366 Q152,374 154,378 L172,378 Q179,378 180,374 L172,360 Q180,318 177,282 Q185,240 184,206 Q181,190 177,172 Q187,152 186,128 L192,150 L172,128 Q164,124 162,133 Q161,142 170,146 L200,170 Q208,172 207,160 L204,124 Q202,110 192,104 Q178,94 160,92 L160,80"/>
+            <ellipse cx="150" cy="58" rx="17" ry="23"/>
+            <rect x="146" y="110" width="18" height="34" rx="3"/>
+          </g>
+        </defs>
+        <g id="figLayer" fill="none" stroke-linejoin="round">
+          <use href="#fig" stroke="rgba(0,0,0,.45)" stroke-width="3"/>
+          <use href="#fig" stroke="#fff" stroke-width="1.4" stroke-dasharray="5 4"/>
+          <text x="168" y="108" font-size="9" fill="#fff" stroke="rgba(0,0,0,.5)" stroke-width="2" paint-order="stroke" font-family="-apple-system,sans-serif">手機</text>
+        </g>
+        <g stroke="#fff" stroke-opacity=".6" stroke-width="1" stroke-dasharray="2 4">
+          <line x1="0" x2="300" y1="35" y2="35"/><line x1="0" x2="300" y1="378" y2="378"/><line x1="150" x2="150" y1="0" y2="400"/>
+        </g>
+        <g font-size="9" fill="#fff" stroke="rgba(0,0,0,.5)" stroke-width="2" paint-order="stroke" font-family="-apple-system,sans-serif">
+          <text x="6" y="31">頭頂</text><text x="6" y="374">腳底</text>
+        </g>
+      </svg>
+      <div class="cflash" id="camFlash"></div>
+      <div class="cmsg hidden" id="camMsg"><div><p id="camMsgText"></p><button class="btn primary" id="camFallback">改用系統相機</button></div></div>
+    </div>
+  </div>
+  <div class="cbot">
+    <div class="level num" id="camLevel"></div>
+    <button class="shutter" id="camShoot" aria-label="拍下" disabled></button>
+    <button class="cbtn" id="camTips">怎麼拍</button>
+  </div>
+</section>
+
+<div class="modal" id="tips"><div class="box tips">
+  <h3>對鏡自拍，每次都對齊</h3>
+  <ol>
+    <li>每次站同一個位置。在地上貼一段膠帶，腳尖對齊膠帶。</li>
+    <li>手機直拿，放在胸口前方，背面鏡頭對著鏡子，跟人形框裡「手機」的位置一樣。</li>
+    <li>看畫面左下角：左右歪斜盡量是 0°，前後角度跟上次差 2° 以內，字會變綠色。</li>
+    <li>前後挪動，讓頭頂碰到上面的虛線、腳底踩在下面的虛線，身體中線對齊直線。</li>
+    <li>固定時段和燈光，例如早上起床、空腹、同一套衣服。</li>
+    <li>想對得更準，按「疊上一張」，把身體疊在上一張的影子上再拍。</li>
+  </ol>
+  <button class="btn primary" id="tipsOk">知道了</button>
+</div></div>
 
 <!-- photo viewer -->
 <section class="viewer" id="viewer" aria-modal="true" role="dialog">
